@@ -1,4 +1,5 @@
 pub mod storage;
+pub mod transcription;
 
 pub fn run() {
     if let Err(error) = tauri::Builder::default().run(tauri::generate_context!()) {

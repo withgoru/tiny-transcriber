@@ -123,6 +123,15 @@ pub fn read_chunks(
     Ok((0..count).map(move |index| read_chunk(&dir, index, index + 1 == count)))
 }
 
+/// The number of samples [`read_chunks`] gives for a track.
+pub fn track_samples(dir: &Path) -> Result<usize, StorageError> {
+    let Some(last) = chunk_count(dir)?.checked_sub(1) else {
+        return Ok(0);
+    };
+    let bytes = fs::metadata(chunk_path(dir, last))?.len();
+    Ok(last * CHUNK_SAMPLES + (bytes / 2) as usize)
+}
+
 fn chunk_count(dir: &Path) -> Result<usize, StorageError> {
     let entries = match fs::read_dir(dir) {
         Ok(entries) => entries,

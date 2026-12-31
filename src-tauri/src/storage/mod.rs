@@ -3,8 +3,10 @@
 mod chunks;
 mod meetings;
 
-pub use chunks::{CHUNK_SAMPLES, Chunk, ChunkFile, ChunkFiles, TrackWriter, read_chunks};
-pub use meetings::{Meeting, MeetingState, MeetingStore, Mode, resume_unfinished};
+pub use chunks::{
+    CHUNK_SAMPLES, Chunk, ChunkFile, ChunkFiles, TrackWriter, read_chunks, track_samples,
+};
+pub use meetings::{Meeting, MeetingState, MeetingStore, Mode, Segment, Track, resume_unfinished};
 
 #[derive(Debug, thiserror::Error)]
 pub enum StorageError {
@@ -14,6 +16,8 @@ pub enum StorageError {
     Io(std::io::Error),
     #[error("database error: {0}")]
     Database(rusqlite::Error),
+    #[error("the database was made by a newer version of the app")]
+    NewerDatabase,
     #[error("meeting {id} is not in the state this change needs")]
     WrongState { id: i64 },
 }
