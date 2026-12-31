@@ -215,3 +215,44 @@ fn ignores_an_impossible_timestamp() {
     assert_eq!(out.len(), 3 * OUT);
     assert!(gaps.is_empty());
 }
+
+#[test]
+fn keeps_the_audio_after_a_first_timestamp_from_long_ago() {
+    let mut track = Track::new(16_000, 1);
+    // A device that reports zero on a clock that has run for days.
+    track.push(-200_000.0, &vec![0.5; OUT]);
+    track.push(1.0, &vec![0.5; OUT]);
+
+    let (out, _) = track.finish();
+
+    assert_eq!(out.len(), 2 * OUT);
+    assert!(out[OUT + 100] > 16_000);
+}
+
+#[test]
+fn keeps_the_audio_after_a_timestamp_from_long_ago_in_mid_recording() {
+    let mut track = Track::new(16_000, 1);
+    track.push(0.0, &vec![0.5; OUT]);
+    track.push(-200_000.0, &vec![0.5; OUT]);
+    track.push(2.0, &vec![0.5; OUT]);
+
+    let (out, gaps) = track.finish();
+
+    assert_eq!(out.len(), 3 * OUT);
+    assert!(out[2 * OUT + 100] > 16_000);
+    assert!(gaps.is_empty());
+}
+
+#[test]
+fn does_not_let_repeated_small_losses_add_up() {
+    let mut track = Track::new(16_000, 1);
+    // Ten minutes in which every tenth block of 10 ms is lost.
+    for i in (0..60_000).filter(|i| i % 10 != 9) {
+        track.push(f64::from(i) * 0.01, &[0.5; 160]);
+    }
+
+    let (out, gaps) = track.finish();
+
+    assert!(out.len().abs_diff(600 * OUT) < OUT / 5, "{}", out.len());
+    assert!(!gaps.is_empty());
+}

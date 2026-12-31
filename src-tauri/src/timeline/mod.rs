@@ -11,8 +11,9 @@ use resample::Kernel;
 const OUT_RATE: f64 = 16_000.0;
 /// A jump in the timestamps beyond this is lost or repeated audio, not jitter.
 const GAP_SECONDS: f64 = 0.1;
-/// A timestamp this far ahead is nonsense. Filling up to it would fill the disk.
-const MAX_AHEAD_SECONDS: f64 = 24.0 * 3600.0;
+/// A timestamp this far from the expected one is nonsense, in either direction: filling up
+/// to it would fill the disk, and going back to it would lose everything that follows.
+const MAX_JUMP_SECONDS: f64 = 24.0 * 3600.0;
 /// How fast a difference between the timestamps and the sample count is evened out.
 const CORRECTION_SECONDS: f64 = 10.0;
 const MAX_CORRECTION: f64 = 0.002;
@@ -64,6 +65,8 @@ impl Aligner {
     }
 
     /// Takes interleaved samples whose first frame was captured at `time`.
+    ///
+    /// After `write` fails, stop using the aligner: it no longer knows what was stored.
     pub fn push<E>(
         &mut self,
         time: f64,
@@ -72,15 +75,19 @@ impl Aligner {
     ) -> Result<(), E> {
         let expected = self.next_time.unwrap_or(0.0);
         let mut time = time - self.meeting_start;
-        if !time.is_finite() || time - expected > MAX_AHEAD_SECONDS {
+        if !time.is_finite() || (time - expected).abs() > MAX_JUMP_SECONDS {
             time = expected;
         }
-        if self.next_time.is_none() || (time - expected).abs() > GAP_SECONDS {
+        // How far off the output would be, in samples. Losses too small to show between
+        // two blocks add up here.
+        let landing = self.written as f64 + (self.received() as f64 - self.position) / self.step;
+        let error = time * OUT_RATE - landing;
+        if self.next_time.is_none()
+            || (time - expected).abs() > GAP_SECONDS
+            || error.abs() > GAP_SECONDS * OUT_RATE
+        {
             self.start_stretch(time, write)?;
         } else {
-            let landing =
-                self.written as f64 + (self.received() as f64 - self.position) / self.step;
-            let error = time * OUT_RATE - landing;
             let correction =
                 (error / (CORRECTION_SECONDS * OUT_RATE)).clamp(-MAX_CORRECTION, MAX_CORRECTION);
             self.step = self.rate / OUT_RATE * (1.0 - correction);
@@ -116,7 +123,8 @@ impl Aligner {
         self.finish(write)?;
         let target = (time * OUT_RATE).round().max(0.0) as u64;
         if let Some(silence) = target.checked_sub(self.written).filter(|&len| len > 0) {
-            if silence as f64 > GAP_SECONDS * OUT_RATE {
+            // Half the limit, so that rounding cannot hide a loss that reached it.
+            if silence as f64 > GAP_SECONDS * OUT_RATE / 2.0 {
                 self.gaps.push(Gap {
                     start: self.written,
                     len: silence,
