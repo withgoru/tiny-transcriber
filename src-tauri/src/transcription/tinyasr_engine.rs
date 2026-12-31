@@ -1,0 +1,58 @@
+use std::path::PathBuf;
+
+use tinyasr::{DEFAULT_BEAM, Models, Transcription, Word};
+
+use super::{Engine, Recognizer};
+
+const LANGUAGE: &str = "ko";
+
+pub struct TinyAsr {
+    asr: PathBuf,
+    vad: PathBuf,
+}
+
+impl TinyAsr {
+    pub fn new(asr: PathBuf, vad: PathBuf) -> Self {
+        Self { asr, vad }
+    }
+}
+
+impl Engine for TinyAsr {
+    type Model = Models;
+
+    fn load(&self) -> Result<Models, String> {
+        Models::load_file(&self.asr, &self.vad).map_err(str::to_owned)
+    }
+
+    fn recognizer<'m>(&self, model: &'m Models) -> Result<Box<dyn Recognizer + 'm>, String> {
+        let transcription = Transcription::new(model, LANGUAGE, DEFAULT_BEAM)?;
+        Ok(Box::new(transcription))
+    }
+}
+
+impl Recognizer for Transcription<'_> {
+    fn push(&mut self, pcm: &[f32]) {
+        Transcription::push(self, pcm);
+    }
+
+    fn finish(&mut self) {
+        Transcription::finish(self);
+    }
+
+    fn next_segment(&mut self) -> Option<(f64, f64, String)> {
+        let words = self.next()?;
+        let (start, end) = (words.first()?.start, words.last()?.end);
+        Some((start.into(), end.into(), join(&words)))
+    }
+}
+
+fn join(words: &[Word]) -> String {
+    let mut text = String::new();
+    for word in words {
+        if !text.is_empty() && !word.join {
+            text.push(' ');
+        }
+        text.push_str(&word.text);
+    }
+    text
+}

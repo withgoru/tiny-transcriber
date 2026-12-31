@@ -5,17 +5,39 @@ use rusqlite::{Connection, Row, params};
 
 use super::StorageError;
 
-const SCHEMA: &str = "
-    CREATE TABLE IF NOT EXISTS meetings (
+/// Each entry upgrades the database by one `user_version`. Never edit a released entry.
+const MIGRATIONS: [&str; 2] = [
+    "CREATE TABLE IF NOT EXISTS meetings (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         title TEXT NOT NULL,
         mode TEXT NOT NULL,
         state TEXT NOT NULL,
         error TEXT,
         created_at INTEGER NOT NULL DEFAULT (unixepoch())
-    );
-    PRAGMA user_version = 1;
-";
+    );",
+    "CREATE TABLE segments (
+        meeting_id INTEGER NOT NULL REFERENCES meetings (id) ON DELETE CASCADE,
+        track TEXT NOT NULL,
+        start_s REAL NOT NULL,
+        end_s REAL NOT NULL,
+        text TEXT NOT NULL,
+        PRIMARY KEY (meeting_id, track, start_s)
+    );",
+];
+
+fn migrate(db: &mut Connection) -> Result<(), StorageError> {
+    let version: u32 = db.pragma_query_value(None, "user_version", |row| row.get(0))?;
+    let Some(pending) = MIGRATIONS.get(version as usize..) else {
+        return Err(StorageError::NewerDatabase);
+    };
+    let change = db.transaction()?;
+    for migration in pending {
+        change.execute_batch(migration)?;
+    }
+    change.pragma_update(None, "user_version", MIGRATIONS.len() as u32)?;
+    change.commit()?;
+    Ok(())
+}
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Mode {
@@ -94,15 +116,54 @@ impl Meeting {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Track {
+    Mic,
+    System,
+}
+
+impl Track {
+    pub fn dir_name(self) -> &'static str {
+        match self {
+            Self::Mic => "mic",
+            Self::System => "system",
+        }
+    }
+}
+
+impl Track {
+    fn as_str(self) -> &'static str {
+        self.dir_name()
+    }
+}
+
+impl FromSql for Track {
+    fn column_result(value: ValueRef<'_>) -> FromSqlResult<Self> {
+        match value.as_str()? {
+            "mic" => Ok(Self::Mic),
+            "system" => Ok(Self::System),
+            other => Err(FromSqlError::Other(format!("unknown track {other}").into())),
+        }
+    }
+}
+
+#[derive(Debug)]
+pub struct Segment {
+    pub track: Track,
+    pub start: f64,
+    pub end: f64,
+    pub text: String,
+}
+
 pub struct MeetingStore {
     db: Connection,
 }
 
 impl MeetingStore {
     pub fn open(path: &Path) -> Result<Self, StorageError> {
-        let db = Connection::open(path)?;
+        let mut db = Connection::open(path)?;
+        migrate(&mut db)?;
         db.pragma_update(None, "journal_mode", "WAL")?;
-        db.execute_batch(SCHEMA)?;
         Ok(Self { db })
     }
 
@@ -133,6 +194,40 @@ impl MeetingStore {
             .query_map([], Meeting::from_row)?
             .collect::<Result<_, _>>()?;
         Ok(meetings)
+    }
+
+    /// Stores a segment. One that starts where a stored one of the track does replaces it.
+    pub fn add_segment(&self, id: i64, segment: &Segment) -> Result<(), StorageError> {
+        self.db.execute(
+            "INSERT OR REPLACE INTO segments (meeting_id, track, start_s, end_s, text)
+             VALUES (?1, ?2, ?3, ?4, ?5)",
+            params![
+                id,
+                segment.track.as_str(),
+                segment.start,
+                segment.end,
+                segment.text
+            ],
+        )?;
+        Ok(())
+    }
+
+    /// The segments of all tracks in the order they were spoken.
+    pub fn segments(&self, id: i64) -> Result<Vec<Segment>, StorageError> {
+        let mut query = self
+            .db
+            .prepare("SELECT * FROM segments WHERE meeting_id = ?1 ORDER BY start_s, track")?;
+        let segments = query
+            .query_map([id], |row| {
+                Ok(Segment {
+                    track: row.get("track")?,
+                    start: row.get("start_s")?,
+                    end: row.get("end_s")?,
+                    text: row.get("text")?,
+                })
+            })?
+            .collect::<Result<_, _>>()?;
+        Ok(segments)
     }
 
     pub fn finish_recording(&self, id: i64) -> Result<(), StorageError> {

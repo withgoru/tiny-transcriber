@@ -16,8 +16,8 @@ tauri-build = { version = "2", features = [] }
 tauri = { version = "2", features = [] }
 rusqlite = { version = "0.44", features = ["bundled"] }
 thiserror = "2"
+tinyasr = { path = "../vendor/tinyasr" }
 
 [dev-dependencies]
-tinyasr = { path = "../vendor/tinyasr" }
 serde_json = "1"
 tempfile = "3"
