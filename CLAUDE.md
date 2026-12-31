@@ -41,6 +41,7 @@ macOS 회의 녹음·전사 앱. 범위와 설계는 [`docs/plan.md`](docs/plan.
 
 ```bash
 pnpm build   # Tauri embeds the frontend, so build it before the Rust checks
+pnpm models  # downloads the bundled models once
 cargo fmt --check
 cargo clippy --all-targets -- -D warnings
 cargo test
