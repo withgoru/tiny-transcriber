@@ -5,6 +5,10 @@ resolver = "3"
 
 # tinyasr is unusably slow without optimizations. Panics must keep unwinding, so
 # that a failure in transcription cannot take the recording down with it.
+# Audio processing is too slow to test without optimization.
+[profile.dev.package.tiny-transcriber]
+opt-level = 2
+
 [profile.dev.package.tinyasr]
 opt-level = 3
 
