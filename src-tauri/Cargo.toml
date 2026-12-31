@@ -1,0 +1,19 @@
+[package]
+name = "tiny-transcriber"
+version = "0.1.0"
+description = "Record and transcribe meetings on macOS"
+edition = "2024"
+publish = false
+
+[lib]
+name = "tiny_transcriber_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+
+[dev-dependencies]
+serde_json = "1"

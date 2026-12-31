@@ -40,6 +40,7 @@ macOS 회의 녹음·전사 앱. 범위와 설계는 [`docs/plan.md`](docs/plan.
 코드가 있는 PR은 올리기 전에 모두 통과해야 하며, CI에서도 같은 명령을 돌린다.
 
 ```bash
+pnpm build   # Tauri embeds the frontend, so build it before the Rust checks
 cargo fmt --check
 cargo clippy --all-targets -- -D warnings
 cargo test
