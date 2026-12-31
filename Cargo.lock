@@ -2984,7 +2984,12 @@ dependencies = [
  "serde_json",
  "tauri",
  "tauri-build",
+ "tinyasr",
 ]
+
+[[package]]
+name = "tinyasr"
+version = "0.1.0"
 
 [[package]]
 name = "tinystr"

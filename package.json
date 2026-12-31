@@ -18,7 +18,8 @@
 		"format": "prettier --write .",
 		"test": "vitest --run",
 		"tauri": "tauri",
-		"build:app": "scripts/build-app.sh"
+		"build:app": "scripts/build-app.sh",
+		"models": "node scripts/fetch-models.mjs"
 	},
 	"devDependencies": {
 		"@eslint/js": "^10.0.1",

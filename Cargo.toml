@@ -1,3 +1,13 @@
 [workspace]
 members = ["src-tauri"]
+exclude = ["vendor"]
 resolver = "3"
+
+# tinyasr is unusably slow without optimizations. Panics must keep unwinding, so
+# that a failure in transcription cannot take the recording down with it.
+[profile.dev.package.tinyasr]
+opt-level = 3
+
+[profile.release]
+lto = "thin"
+codegen-units = 1

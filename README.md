@@ -11,6 +11,10 @@ pnpm install
 ```
 
 ```bash
+pnpm models
+```
+
+```bash
 pnpm tauri dev
 ```
 

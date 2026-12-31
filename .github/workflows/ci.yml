@@ -31,6 +31,11 @@ jobs:
       - run: pnpm test
       # Tauri embeds the frontend at compile time, so it must exist before the Rust checks.
       - run: pnpm build
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: models
+          key: models-${{ hashFiles('scripts/fetch-models.mjs') }}
+      - run: pnpm models
       - run: cargo fmt --check
       - run: cargo clippy --all-targets -- -D warnings
       - run: cargo test
