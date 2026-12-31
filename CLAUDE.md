@@ -37,7 +37,7 @@ macOS 회의 녹음·전사 앱. 범위와 설계는 [`docs/plan.md`](docs/plan.
 
 ## 검사
 
-PR을 올리기 전에 모두 통과해야 하며, CI에서도 같은 명령을 돌린다.
+코드가 있는 PR은 올리기 전에 모두 통과해야 하며, CI에서도 같은 명령을 돌린다.
 
 ```bash
 cargo fmt --check
@@ -50,13 +50,46 @@ pnpm test
 
 경고를 끄는 설정(`#[allow]`, `eslint-disable` 등)에는 이유를 주석으로 남긴다.
 
-## 브랜치와 PR
+## GitHub Flow
 
-- `main`에 직접 커밋하지 않는다.
-- 작업 하나에 브랜치 하나, PR 하나. 브랜치 이름은 `feat/…`, `fix/…`, `chore/…`, `docs/…` (도구가 브랜치를 지정하면 그것을 쓴다).
-- 커밋은 [Conventional Commits](https://www.conventionalcommits.org/) 형식을 따른다.
+- `main`은 항상 배포할 수 있는 상태로 둔다. `main`에 직접 커밋하거나 푸시하지 않는다.
+- 작업 하나에 브랜치 하나, PR 하나. 최신 `main`에서 `feat/…`, `fix/…`, `chore/…`, `docs/…` 브랜치를 만든다 (도구가 브랜치를 지정하면 그것을 쓴다).
 - PR 설명에는 무엇을 왜 바꿨는지, 어떻게 확인했는지, 확인하지 못한 것을 적는다.
-- CI를 통과한 뒤에 병합한다.
+- 병합은 squash만 쓰고, PR 제목이 `main`의 커밋 메시지가 된다. 병합한 브랜치는 지운다.
+
+### 커밋 메시지
+
+커밋과 PR 제목은 [Conventional Commits](https://www.conventionalcommits.org/)를 따른다.
+
+```text
+<type>(<scope>): <summary>
+```
+
+- type: `feat`, `fix`, `docs`, `refactor`, `perf`, `test`, `build`, `ci`, `chore`
+- scope(선택): `capture`, `transcription`, `storage`, `ui`, `release`
+- summary는 영어 명령형, 소문자로 시작, 마침표 없음
+- 호환이 깨지면 `!`를 붙이고 본문에 `BREAKING CHANGE:`를 적는다.
+
+### 라벨
+
+PR과 이슈에는 `type:` 라벨 하나를 붙이고, 해당하면 `area:` 라벨을 붙인다.
+
+| 라벨 | 용도 |
+|---|---|
+| `type: feat` / `type: fix` / `type: docs` | `feat` / `fix` / `docs` |
+| `type: refactor` | `refactor`, `perf` |
+| `type: test` | `test` |
+| `type: chore` | `chore`, `build`, `ci` |
+| `area: capture` / `transcription` / `storage` / `ui` / `release` | 바뀌는 영역 |
+| `needs: mac` | 실제 Mac에서 확인해야 함 |
+| `status: blocked` | 다른 일을 기다리는 중 |
+
+### 리뷰와 병합
+
+- PR 리뷰와 병합은 advisor(작성하지 않은 별도의 Opus 에이전트)가 한다. 작성자는 자기 PR을 병합하지 않는다.
+- advisor는 diff, TDD 준수, 검사 결과, 문서 일치, 개인정보 규칙을 확인하고 결과를 PR 리뷰로 남긴다. 같은 GitHub 계정이라 approve는 할 수 없으므로 comment 리뷰에 판정(병합 가능 / 수정 필요)을 적는다.
+- 수정이 필요하면 병합하지 않는다. 작성자가 고친 뒤 다시 리뷰받는다.
+- CI가 있으면 통과해야 병합한다. CI를 만들기 전에는 문서 PR만 CI 없이 병합할 수 있다.
 
 ## 코드 원칙
 
