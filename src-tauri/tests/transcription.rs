@@ -179,7 +179,7 @@ fn reports_missing_and_damaged_models() {
 }
 
 #[test]
-fn reports_a_missing_audio_file_as_an_error() {
+fn reports_an_unreadable_chunk_as_an_error() {
     let meeting = Meeting::new();
     meeting.record(Track::Mic, &seconds(&[1]));
     // A directory where the chunk should be cannot be read.
@@ -187,6 +187,15 @@ fn reports_a_missing_audio_file_as_an_error() {
     std::fs::create_dir(chunk).unwrap();
 
     assert!(meeting.transcribe(Fake).is_err());
+}
+
+#[test]
+fn reports_a_meeting_without_any_audio_as_an_error() {
+    let meeting = Meeting::new();
+
+    let error = meeting.transcribe(Fake).unwrap_err();
+
+    assert!(error.contains("no recorded audio"), "{error}");
 }
 
 /// Needs the files from `pnpm models`.

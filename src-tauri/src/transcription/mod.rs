@@ -108,6 +108,10 @@ fn run(engine: impl Engine, jobs: &[Job], events: &SyncSender<Event>) -> Result<
     for job in jobs {
         total += track_samples(&job.dir).map_err(text)?;
     }
+    if total == 0 {
+        // Succeeding would mark the meeting done with an empty transcript, with no way to retry.
+        return Err("the meeting has no recorded audio".to_owned());
+    }
     send(Event::Progress(0.0))?;
     let model = engine.load()?;
     let mut fed = 0;
