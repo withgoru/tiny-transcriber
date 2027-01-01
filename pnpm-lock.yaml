@@ -81,8 +81,8 @@ importers:
         specifier: ^4.8.1
         version: 4.8.2(picomatch@4.0.7)(svelte@5.64.0(@typescript-eslint/types@8.79.0))(typescript@6.0.3)
       tailwind-variants:
-        specifier: ^3.3.1
-        version: 3.3.1(tailwindcss@4.3.5)
+        specifier: ^4.2.2
+        version: 4.2.2
       tailwindcss:
         specifier: ^4.3.0
         version: 4.3.5
@@ -1465,17 +1465,9 @@ packages:
     resolution: {integrity: sha512-NBYzKfTyB0hUqW0JF5Ql5pLq/gJ4B8srUea1/rKucon2j9zqBiZ0777uJ+3OHoUgTYmbcjo80vzcrt3TMi0x5g==}
     engines: {node: '>=18'}
 
-  tailwind-variants@3.3.1:
-    resolution: {integrity: sha512-4pAvwUtM4HKBiRZftncAbpn6V9Hhwoa5Fl7O2u5zbp7Z5Cvu+/o/6+176WY3WCEES209543quG8zFIcXCsc5Jw==}
+  tailwind-variants@4.2.2:
+    resolution: {integrity: sha512-htKJIh52IZ6tc3KheKukFk0iWgCEbD4C9F5HjWAhAuDkOv/7kwPGyE6vyjtD+2InKmGiPRybk6DFT+NwJCs2AQ==}
     engines: {node: '>=16.9.x', pnpm: '>=7.x'}
-    peerDependencies:
-      tailwind-merge: '>=3.0.0'
-      tailwindcss: '*'
-    peerDependenciesMeta:
-      tailwind-merge:
-        optional: true
-      tailwindcss:
-        optional: true
 
   tailwindcss@4.3.5:
     resolution: {integrity: sha512-FcQk9BuffmEHJP2G0XmB2SplU1aLTI7j07Kunk+U74Ny+XiWOtzXz9aujFZ/avntw1e2cOv/3PkgzflQ7gX2vQ==}
@@ -2918,9 +2910,7 @@ snapshots:
     transitivePeerDependencies:
       - '@typescript-eslint/types'
 
-  tailwind-variants@3.3.1(tailwindcss@4.3.5):
-    optionalDependencies:
-      tailwindcss: 4.3.5
+  tailwind-variants@4.2.2: {}
 
   tailwindcss@4.3.5: {}
 
