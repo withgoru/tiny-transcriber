@@ -22,3 +22,16 @@ fn asks_for_the_microphone() {
         "Entitlements.plist"
     );
 }
+
+#[test]
+fn ships_the_models_the_app_loads() {
+    let config: serde_json::Value =
+        serde_json::from_str(include_str!("../tauri.conf.json")).unwrap();
+    let resources = &config["bundle"]["resources"];
+
+    assert_eq!(resources["../models/ko.tzf"], "models/ko.tzf");
+    assert_eq!(
+        resources["../models/silero_vad.onnx"],
+        "models/silero_vad.onnx"
+    );
+}
