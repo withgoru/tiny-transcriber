@@ -102,9 +102,44 @@ impl Aligner {
         self.emit(complete, write)
     }
 
+    /// For a stream with another format. The timeline goes on from where it is.
+    pub fn set_format<E>(
+        &mut self,
+        rate: u32,
+        channels: usize,
+        write: &mut impl FnMut(&[i16]) -> Result<(), E>,
+    ) -> Result<(), E> {
+        self.finish(write)?;
+        let rate = f64::from(rate.max(1));
+        self.rate = rate;
+        self.channels = channels.max(1);
+        self.kernel = Kernel::new(OUT_RATE / rate);
+        self.step = rate / OUT_RATE;
+        self.buffer.clear();
+        self.dropped = 0;
+        self.position = 0.0;
+        Ok(())
+    }
+
     /// Writes what is still held back. Call it when the track ends.
     pub fn finish<E>(&mut self, write: &mut impl FnMut(&[i16]) -> Result<(), E>) -> Result<(), E> {
         self.emit(self.received() as f64, write)
+    }
+
+    /// Ends the track at `time`, on the clock of the block timestamps. Audio that did not
+    /// arrive before then is recorded as a gap.
+    pub fn end_at<E>(
+        &mut self,
+        time: f64,
+        write: &mut impl FnMut(&[i16]) -> Result<(), E>,
+    ) -> Result<(), E> {
+        self.finish(write)?;
+        let time = time - self.meeting_start;
+        let missing = time * OUT_RATE - self.written as f64;
+        if missing > GAP_SECONDS * OUT_RATE && time.is_finite() {
+            self.fill_to(time, write)?;
+        }
+        Ok(())
     }
 
     pub fn gaps(&self) -> &[Gap] {
@@ -121,29 +156,40 @@ impl Aligner {
         write: &mut impl FnMut(&[i16]) -> Result<(), E>,
     ) -> Result<(), E> {
         self.finish(write)?;
-        let target = (time * OUT_RATE).round().max(0.0) as u64;
-        if let Some(silence) = target.checked_sub(self.written).filter(|&len| len > 0) {
-            // Half the limit, so that rounding cannot hide a loss that reached it.
-            if silence as f64 > GAP_SECONDS * OUT_RATE / 2.0 {
-                self.gaps.push(Gap {
-                    start: self.written,
-                    len: silence,
-                });
-            }
-            let zeros = [0; OUT_RATE as usize];
-            let mut left = silence;
-            while left > 0 {
-                let now = left.min(zeros.len() as u64);
-                write(&zeros[..now as usize])?;
-                left -= now;
-            }
-            self.written = target;
-        }
+        self.fill_to(time, write)?;
         self.buffer.clear();
         self.dropped = 0;
         self.step = self.rate / OUT_RATE;
         // Past the start of the block if its time is already written.
         self.position = (self.written as f64 - time * OUT_RATE) * self.step;
+        Ok(())
+    }
+
+    /// Writes silence up to `time` seconds into the meeting, if it is not written yet.
+    fn fill_to<E>(
+        &mut self,
+        time: f64,
+        write: &mut impl FnMut(&[i16]) -> Result<(), E>,
+    ) -> Result<(), E> {
+        let target = (time * OUT_RATE).round().max(0.0) as u64;
+        let Some(silence) = target.checked_sub(self.written).filter(|&len| len > 0) else {
+            return Ok(());
+        };
+        // Half the limit, so that rounding cannot hide a loss that reached it.
+        if silence as f64 > GAP_SECONDS * OUT_RATE / 2.0 {
+            self.gaps.push(Gap {
+                start: self.written,
+                len: silence,
+            });
+        }
+        let zeros = [0; OUT_RATE as usize];
+        let mut left = silence;
+        while left > 0 {
+            let now = left.min(zeros.len() as u64);
+            write(&zeros[..now as usize])?;
+            left -= now;
+        }
+        self.written = target;
         Ok(())
     }
 

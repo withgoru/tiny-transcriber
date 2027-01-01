@@ -1,3 +1,4 @@
+pub mod capture;
 pub mod storage;
 pub mod timeline;
 pub mod transcription;
