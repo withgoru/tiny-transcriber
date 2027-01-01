@@ -164,7 +164,9 @@ impl FromSql for Track {
 #[derive(Debug, Serialize)]
 pub struct Segment {
     pub track: Track,
+    #[serde(rename = "start_s")]
     pub start: f64,
+    #[serde(rename = "end_s")]
     pub end: f64,
     pub text: String,
 }

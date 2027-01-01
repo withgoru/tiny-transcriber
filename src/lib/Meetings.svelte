@@ -14,12 +14,15 @@
 	let title = $state('');
 	let busy = $state(false);
 	let failure = $state('');
+	let unread = $state('');
 	let chosen = $state<number>();
 	let segments = $state<Segment[]>([]);
+	/** The state the chosen meeting was in when its transcript was last complete. */
+	let settled: string | undefined;
 	const recording = $derived(snapshot?.recording);
 
 	const known: Record<string, string> = {
-		'no microphone was found': '마이크를 찾을 수 없습니다.',
+		'no microphone': '마이크를 찾을 수 없습니다.',
 		'the disk is full': '디스크 공간이 부족합니다.'
 	};
 
@@ -60,11 +63,21 @@
 
 	async function refresh() {
 		try {
-			snapshot = await api.snapshot();
-			// The transcript grows while its meeting is transcribed.
-			if (chosen !== undefined) segments = await api.transcript(chosen);
+			const next = await api.snapshot();
+			snapshot = next;
+			unread = '';
+			const id = chosen;
+			if (id === undefined) return;
+			const state = next.meetings.find((meeting) => meeting.id === id)?.state;
+			// A transcript only grows while its meeting is transcribed.
+			if (state === settled) return;
+			const read = await api.transcript(id);
+			// Another meeting may have been chosen meanwhile.
+			if (id !== chosen) return;
+			segments = read;
+			settled = state === 'transcribing' ? undefined : state;
 		} catch (error) {
-			failure = `상태를 읽지 못했습니다. ${explain(error)}`;
+			unread = `상태를 읽지 못했습니다. ${explain(error)}`;
 		}
 	}
 
@@ -91,6 +104,7 @@
 	async function choose(id: number) {
 		chosen = id;
 		segments = [];
+		settled = undefined;
 		await refresh();
 	}
 
@@ -110,9 +124,9 @@
 	});
 </script>
 
-{#if failure}
-	<p role="alert" class="text-destructive">{failure}</p>
-{/if}
+{#each [failure, unread].filter(Boolean) as message (message)}
+	<p role="alert" class="text-destructive">{message}</p>
+{/each}
 
 {#if snapshot}
 	{#if snapshot.recording_error}
@@ -169,7 +183,7 @@
 				{/if}
 				{#if meeting.state === 'failed'}
 					{#if meeting.error}
-						<p class="text-sm text-destructive">{meeting.error}</p>
+						<p class="text-sm text-destructive">{explain(meeting.error)}</p>
 					{/if}
 					<Button
 						variant="outline"

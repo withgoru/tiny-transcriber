@@ -133,6 +133,21 @@ impl App {
         }
     }
 
+    /// Passes on meetings that stopped without the database hearing of it.
+    fn settle(&self, state: &State) -> Result<(), String> {
+        let active = state.recording.as_ref().map(|active| active.meeting_id);
+        for meeting in state.store.unfinished().map_err(text)? {
+            if meeting.state == MeetingState::Recording
+                && Some(meeting.id) != active
+                // If the database still refuses, the next look tries again.
+                && state.store.finish_recording(meeting.id).is_ok()
+            {
+                self.transcriber.wake();
+            }
+        }
+        Ok(())
+    }
+
     /// Ends a recording whose thread gave up.
     fn reap(&self, state: &mut State) -> Result<(), String> {
         match state.recording.take() {
@@ -160,6 +175,7 @@ impl App {
     pub fn snapshot(&self) -> Result<Snapshot, String> {
         let mut state = self.state();
         self.reap(&mut state)?;
+        self.settle(&state)?;
         let progress = self.transcriber.progress();
         let mut meetings = Vec::new();
         for meeting in state.store.meetings().map_err(text)? {

@@ -2,12 +2,16 @@
 //! queue, so nothing queued is lost when the app quits.
 
 use std::path::{Path, PathBuf};
-use std::sync::mpsc::{Sender, channel};
+use std::sync::mpsc::{RecvTimeoutError, Sender, channel};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::thread;
+use std::time::Duration;
 
 use crate::storage::{MeetingState, MeetingStore, StorageError};
 use crate::transcription::{Engine, transcribe_meeting};
+
+const FIRST_RETRY: Duration = Duration::from_secs(1);
+const LAST_RETRY: Duration = Duration::from_secs(60);
 
 type Progress = Arc<Mutex<Option<(i64, f32)>>>;
 
@@ -30,9 +34,24 @@ impl Transcriber {
         thread::Builder::new()
             .name("transcription queue".to_owned())
             .spawn(move || {
-                while woken.recv().is_ok() {
-                    // A database error leaves the queue as it is, for the next time.
-                    let _ = drain(&store, &meetings_dir, &engine, &shared);
+                let mut retry = FIRST_RETRY;
+                let mut failed = false;
+                loop {
+                    // After a database error, try again without waiting for new work.
+                    let woken = if failed {
+                        woken.recv_timeout(retry)
+                    } else {
+                        woken.recv().map_err(RecvTimeoutError::from)
+                    };
+                    if woken == Err(RecvTimeoutError::Disconnected) {
+                        return;
+                    }
+                    retry = if failed {
+                        (retry * 2).min(LAST_RETRY)
+                    } else {
+                        FIRST_RETRY
+                    };
+                    failed = drain(&store, &meetings_dir, &engine, &shared).is_err();
                     *shared.lock().unwrap_or_else(PoisonError::into_inner) = None;
                 }
             })

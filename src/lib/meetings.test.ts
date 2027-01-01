@@ -99,7 +99,7 @@ test('warns when nothing has been heard for a while', async () => {
 });
 
 test('warns when no audio is coming in', async () => {
-	const { api } = fake({ recording: recording({ problem: 'no microphone was found' }) });
+	const { api } = fake({ recording: recording({ problem: 'no microphone' }) });
 	render(Meetings, { api });
 	await tick();
 
@@ -117,7 +117,7 @@ test('says why a recording ended by itself', async () => {
 
 test('says why a recording could not start', async () => {
 	const { api } = fake();
-	api.startRecording.mockRejectedValue('no microphone was found');
+	api.startRecording.mockRejectedValue('no microphone');
 	render(Meetings, { api });
 	await tick();
 
@@ -175,4 +175,60 @@ test('shows the transcript of the chosen meeting', async () => {
 	expect(api.transcript).toHaveBeenCalledWith(1);
 	expect(screen.getByText('01:01')).toBeDefined();
 	expect(screen.getByText('안녕하세요')).toBeDefined();
+});
+
+test('translates the error of a failed transcription', async () => {
+	const { api } = fake({ meetings: [meeting({ state: 'failed', error: 'the disk is full' })] });
+	render(Meetings, { api });
+	await tick();
+
+	expect(screen.getByText('디스크 공간이 부족합니다.')).toBeDefined();
+});
+
+test('drops the refresh error once the state can be read again', async () => {
+	const { api } = fake();
+	api.snapshot.mockRejectedValueOnce('database error: busy');
+	render(Meetings, { api });
+	await vi.advanceTimersByTimeAsync(0);
+	expect(screen.getByRole('alert').textContent).toContain('상태를 읽지 못했습니다');
+
+	await tick();
+
+	expect(screen.queryByRole('alert')).toBeNull();
+});
+
+test('reads a finished transcript once, and a growing one again', async () => {
+	const { api, state } = fake({ meetings: [meeting({ state: 'transcribing' })] });
+	render(Meetings, { api });
+	await tick();
+	await fireEvent.click(button('주간 회의')!);
+	await tick();
+	await tick();
+	expect(api.transcript.mock.calls.length).toBeGreaterThan(2);
+
+	state.meetings = [meeting({ state: 'done' })];
+	await tick();
+	api.transcript.mockClear();
+	await tick();
+	await tick();
+
+	expect(api.transcript).not.toHaveBeenCalled();
+});
+
+test('does not show an earlier transcript under the meeting chosen after it', async () => {
+	const { api } = fake({ meetings: [meeting({ id: 2, title: '둘째' }), meeting({})] });
+	let answer: (segments: unknown[]) => void = () => {};
+	api.transcript.mockImplementationOnce(
+		() => new Promise((resolve) => (answer = resolve as typeof answer))
+	);
+	api.transcript.mockImplementation(async () => []);
+	render(Meetings, { api });
+	await tick();
+
+	await fireEvent.click(button('주간 회의')!);
+	await fireEvent.click(button('둘째')!);
+	answer([{ track: 'mic', start_s: 0, end_s: 1, text: '첫째의 말' }]);
+	await vi.advanceTimersByTimeAsync(0);
+
+	expect(screen.queryByText('첫째의 말')).toBeNull();
 });

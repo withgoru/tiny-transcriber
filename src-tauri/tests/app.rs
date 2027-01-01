@@ -236,3 +236,97 @@ fn measures_how_long_the_microphone_has_been_silent() {
     assert_eq!(silence.update(0.2, 13.0), 0.0);
     assert_eq!(silence.update(0.0, 30.0), 17.0);
 }
+
+fn keys(value: &serde_json::Value) -> Vec<&str> {
+    value
+        .as_object()
+        .unwrap()
+        .keys()
+        .map(String::as_str)
+        .collect()
+}
+
+/// The window reads these names (src/lib/api.ts).
+#[test]
+fn sends_the_window_the_fields_it_reads() {
+    let dir = tempfile::tempdir().unwrap();
+    let app = open(dir.path(), Fake::default(), microphone(false));
+    let id = app.start("meeting").unwrap();
+    let recording = serde_json::to_value(app.snapshot().unwrap()).unwrap();
+    app.stop().unwrap();
+    wait_for(&app, id, MeetingState::Done);
+    let transcript = serde_json::to_value(app.transcript(id).unwrap()).unwrap();
+
+    assert_eq!(
+        keys(&recording),
+        ["meetings", "recording", "recording_error"]
+    );
+    assert_eq!(
+        keys(&recording["recording"]),
+        [
+            "level",
+            "meeting_id",
+            "problem",
+            "seconds",
+            "silent_seconds"
+        ]
+    );
+    assert_eq!(
+        keys(&recording["meetings"][0]),
+        [
+            "created_at",
+            "error",
+            "id",
+            "lost_seconds",
+            "progress",
+            "state",
+            "title"
+        ]
+    );
+    assert_eq!(recording["meetings"][0]["state"], "recording");
+    assert_eq!(keys(&transcript[0]), ["end_s", "start_s", "text", "track"]);
+    assert_eq!(transcript[0]["track"], "mic");
+}
+
+/// Makes the database refuse to move a meeting into `state`.
+fn refuse(dir: &Path, state: &str) -> rusqlite::Connection {
+    let db = rusqlite::Connection::open(dir.join("meetings.db")).unwrap();
+    db.execute_batch(&format!(
+        "CREATE TRIGGER refuse BEFORE UPDATE ON meetings WHEN NEW.state = '{state}'
+         BEGIN SELECT RAISE(ABORT, 'refused'); END;"
+    ))
+    .unwrap();
+    db
+}
+
+fn allow(db: &rusqlite::Connection) {
+    db.execute_batch("DROP TRIGGER refuse").unwrap();
+}
+
+#[test]
+fn does_not_leave_a_stopped_meeting_recording_after_a_database_error() {
+    let dir = tempfile::tempdir().unwrap();
+    let app = open(dir.path(), Fake::default(), microphone(false));
+    let id = app.start("meeting").unwrap();
+    let db = refuse(dir.path(), "transcribing");
+
+    assert!(app.stop().is_err());
+    allow(&db);
+
+    wait_for(&app, id, MeetingState::Done);
+}
+
+#[test]
+fn tries_again_when_the_result_of_a_transcription_cannot_be_stored() {
+    let dir = tempfile::tempdir().unwrap();
+    let app = open(dir.path(), Fake::default(), microphone(false));
+    let id = app.start("meeting").unwrap();
+    let db = refuse(dir.path(), "done");
+    app.stop().unwrap();
+    wait_until("no transcript", || !app.transcript(id).unwrap().is_empty());
+    std::thread::sleep(Duration::from_millis(100));
+
+    allow(&db);
+
+    wait_for(&app, id, MeetingState::Done);
+}
