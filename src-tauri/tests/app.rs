@@ -6,6 +6,7 @@ use std::time::{Duration, Instant};
 
 use tiny_transcriber_lib::app::{App, MeetingView, Recording, Silence, Source};
 use tiny_transcriber_lib::capture::{CaptureError, Report, Status};
+use tiny_transcriber_lib::export::Format;
 use tiny_transcriber_lib::storage::{
     MeetingState, MeetingStore, Mode, StorageError, Track, TrackWriter,
 };
@@ -329,4 +330,19 @@ fn tries_again_when_the_result_of_a_transcription_cannot_be_stored() {
     allow(&db);
 
     wait_for(&app, id, MeetingState::Done);
+}
+
+#[test]
+fn exports_the_transcript_of_a_meeting() {
+    let dir = tempfile::tempdir().unwrap();
+    let app = open(dir.path(), Fake::default(), microphone(false));
+    let id = app.start("주간 회의").unwrap();
+    app.stop().unwrap();
+    wait_for(&app, id, MeetingState::Done);
+
+    let export = app.export(id, Format::Text, "날짜").unwrap();
+
+    assert_eq!(export.file_name, "주간 회의.txt");
+    assert_eq!(export.contents, "주간 회의\n날짜\n\n[00:00] 안녕하세요\n");
+    assert!(app.export(id + 1, Format::Text, "날짜").is_err());
 }

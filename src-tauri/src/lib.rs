@@ -1,6 +1,7 @@
 pub mod app;
 pub mod capture;
 mod commands;
+pub mod export;
 pub mod storage;
 pub mod timeline;
 pub mod transcription;
@@ -21,12 +22,15 @@ pub fn run() {
                 let _ = window.set_focus();
             }
         }))
+        // Only Rust opens dialogs, so the window gets no permission for them.
+        .plugin(tauri_plugin_dialog::init())
         .invoke_handler(tauri::generate_handler![
             commands::snapshot,
             commands::start_recording,
             commands::stop_recording,
             commands::transcript,
             commands::retry_transcription,
+            commands::export_transcript,
         ])
         .setup(|app| {
             let model = |name: &str| {

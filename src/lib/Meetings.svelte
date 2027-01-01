@@ -2,7 +2,7 @@
 	import { onMount } from 'svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { Input } from '#lib/components/ui/input/index.js';
-	import type { Api, Meeting, Segment, Snapshot } from './api';
+	import type { Api, ExportFormat, Meeting, Segment, Snapshot } from './api';
 
 	let { api }: { api: Api } = $props();
 
@@ -13,6 +13,9 @@
 	let snapshot = $state<Snapshot>();
 	let title = $state('');
 	let busy = $state(false);
+	/** Apart from `busy`: an open save dialog must not block stopping a recording. */
+	let saving = $state(false);
+	let saved = $state(false);
 	let failure = $state('');
 	let unread = $state('');
 	let chosen = $state<number>();
@@ -93,6 +96,19 @@
 		await refresh();
 	}
 
+	async function save(meeting: Meeting, format: ExportFormat) {
+		saving = true;
+		saved = false;
+		failure = '';
+		try {
+			const when = date(new Date(meeting.created_at * 1000));
+			saved = await api.exportTranscript(meeting.id, format, when);
+		} catch (error) {
+			failure = `저장하지 못했습니다. ${explain(error)}`;
+		}
+		saving = false;
+	}
+
 	function start() {
 		const name = title.trim() || `회의 ${date(new Date())}`;
 		void act('녹음을 시작하지 못했습니다.', async () => {
@@ -104,6 +120,7 @@
 	async function choose(id: number) {
 		chosen = id;
 		segments = [];
+		saved = false;
 		settled = undefined;
 		await refresh();
 	}
@@ -196,6 +213,29 @@
 					</Button>
 				{/if}
 				{#if chosen === meeting.id}
+					{#if segments.length > 0 && (meeting.state === 'done' || meeting.state === 'failed')}
+						<div class="flex items-center gap-2">
+							<Button
+								variant="outline"
+								size="sm"
+								disabled={saving}
+								onclick={() => save(meeting, 'markdown')}
+							>
+								Markdown으로 저장
+							</Button>
+							<Button
+								variant="outline"
+								size="sm"
+								disabled={saving}
+								onclick={() => save(meeting, 'text')}
+							>
+								TXT로 저장
+							</Button>
+							{#if saved}
+								<p role="status" class="text-sm">저장했습니다.</p>
+							{/if}
+						</div>
+					{/if}
 					<ol class="flex flex-col gap-1">
 						{#each segments as segment (`${segment.track} ${segment.start_s}`)}
 							<li class="flex gap-3">
