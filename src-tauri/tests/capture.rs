@@ -384,3 +384,55 @@ fn records_the_audio_missing_at_the_end() {
         }]
     );
 }
+
+#[test]
+fn does_not_claim_to_record_while_the_stream_keeps_failing() {
+    let dir = tempfile::tempdir().unwrap();
+    let fake = Fake::new();
+    let mut recorder = fake.recorder(dir.path());
+    let mut fail_and_poll = || {
+        fake.0.borrow_mut().sink.as_mut().unwrap().fail();
+        fake.pass(0.1);
+        recorder.poll().unwrap()
+    };
+
+    fail_and_poll();
+    let status = fail_and_poll();
+
+    assert!(!status.recording);
+    assert!(status.problem.is_some());
+    fake.deliver(LOUD);
+    assert!(recorder.poll().unwrap().recording);
+}
+
+#[test]
+fn waits_longer_each_time_for_a_stream_that_is_slow_to_start() {
+    let dir = tempfile::tempdir().unwrap();
+    let fake = Fake::new();
+    let mut recorder = fake.recorder(dir.path());
+
+    fake.pass(6.0);
+    recorder.poll().unwrap();
+    assert_eq!(fake.0.borrow().opened, 2);
+    fake.pass(6.0);
+    recorder.poll().unwrap();
+    assert_eq!(fake.0.borrow().opened, 2);
+    fake.pass(5.0);
+    recorder.poll().unwrap();
+    assert_eq!(fake.0.borrow().opened, 3);
+}
+
+#[test]
+fn reports_how_loud_the_microphone_is() {
+    let dir = tempfile::tempdir().unwrap();
+    let fake = Fake::new();
+    let mut recorder = fake.recorder(dir.path());
+
+    fake.deliver(LOUD);
+    let loud = recorder.poll().unwrap().level;
+    fake.deliver(0.0);
+    let quiet = recorder.poll().unwrap().level;
+
+    assert!((loud - LOUD).abs() < 0.001, "{loud}");
+    assert_eq!(quiet, 0.0);
+}

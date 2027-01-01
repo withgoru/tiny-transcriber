@@ -15,7 +15,9 @@ tauri-build = { version = "2", features = [] }
 [dependencies]
 cpal = "0.18"
 rtrb = "0.4"
+serde = { version = "1", features = ["derive"] }
 tauri = { version = "2", features = [] }
+tauri-plugin-single-instance = "2"
 rusqlite = { version = "0.44", features = ["bundled"] }
 thiserror = "2"
 tinyasr = { path = "../vendor/tinyasr" }

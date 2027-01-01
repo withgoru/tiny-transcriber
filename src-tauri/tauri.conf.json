@@ -33,6 +33,10 @@
 			"icons/icon.icns",
 			"icons/icon.png"
 		],
+		"resources": {
+			"../models/ko.tzf": "models/ko.tzf",
+			"../models/silero_vad.onnx": "models/silero_vad.onnx"
+		},
 		"macOS": {
 			"minimumSystemVersion": "14.6",
 			"entitlements": "Entitlements.plist"

@@ -208,3 +208,13 @@ fn rejects_a_state_change_that_skips_a_step() {
     assert!(matches!(result, Err(StorageError::WrongState { .. })));
     assert_eq!(state_of(&store, id), MeetingState::Recording);
 }
+
+#[test]
+fn ignores_a_file_that_is_not_named_like_a_chunk() {
+    let dir = tempfile::tempdir().unwrap();
+    fs::write(dir.path().join("000000.pcm"), [1, 0]).unwrap();
+    fs::write(dir.path().join("99999999.pcm"), [2, 0]).unwrap();
+    fs::write(dir.path().join("7.pcm"), [3, 0]).unwrap();
+
+    assert_eq!(read_all(dir.path()), [1]);
+}

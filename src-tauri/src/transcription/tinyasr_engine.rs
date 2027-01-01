@@ -6,6 +6,7 @@ use super::{Engine, Recognizer};
 
 const LANGUAGE: &str = "ko";
 
+#[derive(Clone)]
 pub struct TinyAsr {
     asr: PathBuf,
     vad: PathBuf,

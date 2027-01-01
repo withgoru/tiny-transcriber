@@ -256,3 +256,19 @@ fn does_not_let_repeated_small_losses_add_up() {
     assert!(out.len().abs_diff(600 * OUT) < OUT / 5, "{}", out.len());
     assert!(!gaps.is_empty());
 }
+
+#[test]
+fn does_not_fill_an_impossibly_long_ending() {
+    let mut track = Track::new(16_000, 1);
+    track.push(0.0, &vec![0.5; OUT]);
+    let out = &mut track.out;
+    track
+        .aligner
+        .end_at(100.0 + 25.0 * 3600.0, &mut |samples: &[i16]| {
+            out.extend_from_slice(samples);
+            Ok::<_, Infallible>(())
+        })
+        .unwrap();
+
+    assert_eq!(track.out.len(), OUT);
+}
