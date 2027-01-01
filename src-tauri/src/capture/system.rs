@@ -41,7 +41,7 @@ fn including_sleep() -> Option<f64> {
     // SAFETY: `now` is a valid timespec for the call to write to. On macOS,
     // CLOCK_MONOTONIC goes on while the computer sleeps.
     let result = unsafe { libc::clock_gettime(libc::CLOCK_MONOTONIC, &mut now) };
-    (result == 0).then(|| now.tv_sec as f64 + now.tv_nsec as f64 * 1e-9)
+    (result == 0).then_some(now.tv_sec as f64 + now.tv_nsec as f64 * 1e-9)
 }
 
 #[cfg(not(target_os = "macos"))]
