@@ -141,12 +141,12 @@ fn chunk_count(dir: &Path) -> Result<usize, StorageError> {
     let mut count = 0;
     for entry in entries {
         let path = entry?.path();
-        if path
-            .extension()
-            .is_some_and(|extension| extension == EXTENSION)
-            && let Some(index) = path
-                .file_stem()
-                .and_then(|stem| stem.to_str()?.parse::<usize>().ok())
+        // Only the names `chunk_path` makes: a stray number would read as hours of silence.
+        if let Some(index) = path
+            .file_stem()
+            .and_then(|stem| stem.to_str()?.parse::<usize>().ok())
+            && index < 1_000_000
+            && path == chunk_path(dir, index)
         {
             count = count.max(index + 1);
         }

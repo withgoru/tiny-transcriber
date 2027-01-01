@@ -9,13 +9,16 @@ const SYNC_SECONDS: f64 = 5.0;
 /// A difference between the clocks beyond this means the computer slept.
 const SLEEP_SECONDS: f64 = 1.0;
 /// A stream that delivers nothing for this long has stopped, even if it reported no
-/// error. Generous, because a Bluetooth microphone can take a while to start.
+/// error. It doubles each time, for a microphone that takes long to start.
 const STALL_SECONDS: f64 = 5.0;
+const MAX_STALL_SECONDS: f64 = 60.0;
 
 /// Whether audio is coming in, and if not, why.
 pub struct Status {
     pub recording: bool,
     pub problem: Option<String>,
+    /// The loudest sample since the last poll, from 0 to 1.
+    pub level: f32,
 }
 
 /// What is known to be missing from a finished recording.
@@ -49,6 +52,10 @@ pub struct Recorder<M, C> {
     heard_at: f64,
     /// A stream went quiet and no audio has arrived since.
     stalled: bool,
+    stall_after: f64,
+    /// Streams that failed since audio last arrived.
+    failures: u32,
+    level: f32,
     overflows: u64,
 }
 
@@ -72,6 +79,9 @@ impl<M: Microphone, C: Clock> Recorder<M, C> {
             synced_at: started,
             heard_at: started,
             stalled: false,
+            stall_after: STALL_SECONDS,
+            failures: 0,
+            level: 0.0,
             clock,
             overflows: 0,
         })
@@ -86,14 +96,17 @@ impl<M: Microphone, C: Clock> Recorder<M, C> {
         self.drain()?;
 
         let default = self.microphone.default_device();
-        if let Some(live) = &self.live
-            && (live.source.failed() || default.as_ref().is_some_and(|d| *d != live.device))
-        {
-            self.close()?;
+        if let Some(live) = &self.live {
+            let failed = live.source.failed();
+            if failed || default.as_ref().is_some_and(|d| *d != live.device) {
+                self.failures += u32::from(failed);
+                self.close()?;
+            }
         }
-        if self.live.is_some() && self.clock.awake() - self.heard_at > STALL_SECONDS {
+        if self.live.is_some() && self.clock.awake() - self.heard_at > self.stall_after {
             self.close()?;
             self.stalled = true;
+            self.stall_after = (self.stall_after * 2.0).min(MAX_STALL_SECONDS);
         }
         let mut problem = None;
         if self.live.is_none() {
@@ -113,12 +126,15 @@ impl<M: Microphone, C: Clock> Recorder<M, C> {
             self.writer.sync()?;
             self.synced_at = self.clock.awake();
         }
-        if self.stalled && problem.is_none() {
+        // One failure is put right by reopening. A second in a row means it is not working.
+        let silent = self.stalled || self.failures > 1;
+        if silent && problem.is_none() {
             problem = Some("the microphone stopped sending audio".to_owned());
         }
         Ok(Status {
-            recording: self.live.is_some() && !self.stalled,
+            recording: self.live.is_some() && !silent,
             problem,
+            level: std::mem::take(&mut self.level),
         })
     }
 
@@ -150,16 +166,21 @@ impl<M: Microphone, C: Clock> Recorder<M, C> {
     }
 
     fn drain(&mut self) -> Result<(), StorageError> {
-        if let Some(live) = &mut self.live
-            && store(
-                &mut live.source,
-                &mut self.aligner,
-                &mut self.writer,
-                self.slept,
-            )?
-        {
+        let Some(live) = &mut self.live else {
+            return Ok(());
+        };
+        let stored = store(
+            &mut live.source,
+            &mut self.aligner,
+            &mut self.writer,
+            self.slept,
+        )?;
+        if let Some(level) = stored {
+            self.level = self.level.max(level);
             self.heard_at = self.clock.awake();
             self.stalled = false;
+            self.stall_after = STALL_SECONDS;
+            self.failures = 0;
         }
         Ok(())
     }
@@ -179,20 +200,23 @@ impl<M: Microphone, C: Clock> Recorder<M, C> {
     }
 }
 
-/// Stores the queued blocks and says whether there were any.
+/// Stores the queued blocks. If there were any, returns their loudest sample.
 fn store(
     source: &mut BlockSource,
     aligner: &mut Aligner,
     writer: &mut TrackWriter,
     slept: f64,
-) -> Result<bool, StorageError> {
+) -> Result<Option<f32>, StorageError> {
     let mut block = Vec::new();
-    let mut any = false;
+    let mut level = None;
     while let Some(time) = source.pop(&mut block) {
         aligner.push(time + slept, &block, &mut |s: &[i16]| writer.append(s))?;
-        any = true;
+        let loudest = block
+            .iter()
+            .fold(0.0_f32, |most, sample| most.max(sample.abs()));
+        level = Some(loudest.max(level.unwrap_or(0.0)).min(1.0));
     }
-    Ok(any)
+    Ok(level)
 }
 
 /// The new stream and its rate and channels.

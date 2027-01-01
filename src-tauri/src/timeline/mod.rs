@@ -136,7 +136,8 @@ impl Aligner {
         self.finish(write)?;
         let time = time - self.meeting_start;
         let missing = time * OUT_RATE - self.written as f64;
-        if missing > GAP_SECONDS * OUT_RATE && time.is_finite() {
+        let believable = (GAP_SECONDS * OUT_RATE..=MAX_JUMP_SECONDS * OUT_RATE).contains(&missing);
+        if believable {
             self.fill_to(time, write)?;
         }
         Ok(())
