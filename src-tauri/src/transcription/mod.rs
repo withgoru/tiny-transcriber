@@ -24,7 +24,12 @@ pub trait Recognizer {
 pub trait Engine: Send + 'static {
     type Model;
     fn load(&self) -> Result<Self::Model, String>;
-    fn recognizer<'m>(&self, model: &'m Self::Model) -> Result<Box<dyn Recognizer + 'm>, String>;
+    /// `phrases` are names and terms to listen for.
+    fn recognizer<'m>(
+        &self,
+        model: &'m Self::Model,
+        phrases: &[String],
+    ) -> Result<Box<dyn Recognizer + 'm>, String>;
 }
 
 enum Event {
@@ -52,6 +57,7 @@ pub fn transcribe_meeting(
 ) -> Result<(), String> {
     let text = |error: StorageError| error.to_string();
     let stored = store.segments(id).map_err(text)?;
+    let phrases = store.phrases(id).map_err(text)?;
     let jobs: Vec<Job> = [Track::Mic, Track::System]
         .into_iter()
         .map(|track| Job {
@@ -67,7 +73,7 @@ pub fn transcribe_meeting(
     let (events, received) = sync_channel(64);
     let worker = thread::Builder::new()
         .name("transcription".to_owned())
-        .spawn(move || run(engine, &jobs, &events))
+        .spawn(move || run(engine, &jobs, &phrases, &events))
         .map_err(|error| format!("cannot start the transcription thread: {error}"))?;
 
     let mut failure = None;
@@ -97,7 +103,12 @@ fn message(panic: &(dyn Any + Send)) -> &str {
         .unwrap_or("unknown error")
 }
 
-fn run(engine: impl Engine, jobs: &[Job], events: &SyncSender<Event>) -> Result<(), String> {
+fn run(
+    engine: impl Engine,
+    jobs: &[Job],
+    phrases: &[String],
+    events: &SyncSender<Event>,
+) -> Result<(), String> {
     let send = |event| {
         events
             .send(event)
@@ -119,7 +130,7 @@ fn run(engine: impl Engine, jobs: &[Job], events: &SyncSender<Event>) -> Result<
         if track_samples(&job.dir).map_err(text)? == 0 {
             continue;
         }
-        let mut recognizer = engine.recognizer(&model)?;
+        let mut recognizer = engine.recognizer(&model, phrases)?;
         let drain = |recognizer: &mut dyn Recognizer| {
             while let Some((start, end, words)) = recognizer.next_segment() {
                 if end > job.stored_until {

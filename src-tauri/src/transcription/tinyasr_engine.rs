@@ -1,6 +1,6 @@
 use std::path::PathBuf;
 
-use tinyasr::{DEFAULT_BEAM, Models, Transcription, Word};
+use tinyasr::{DEFAULT_BEAM, DEFAULT_CONTEXT_SCORE, Models, Transcription, Word};
 
 use super::{Engine, Recognizer};
 
@@ -25,8 +25,15 @@ impl Engine for TinyAsr {
         Models::load_file(&self.asr, &self.vad).map_err(str::to_owned)
     }
 
-    fn recognizer<'m>(&self, model: &'m Models) -> Result<Box<dyn Recognizer + 'm>, String> {
-        let transcription = Transcription::new(model, LANGUAGE, DEFAULT_BEAM)?;
+    fn recognizer<'m>(
+        &self,
+        model: &'m Models,
+        phrases: &[String],
+    ) -> Result<Box<dyn Recognizer + 'm>, String> {
+        let mut transcription = Transcription::new(model, LANGUAGE, DEFAULT_BEAM)?;
+        let phrases: Vec<&str> = phrases.iter().map(String::as_str).collect();
+        // Before any audio, and empty means no bias.
+        transcription.set_context_phrases(&phrases, DEFAULT_CONTEXT_SCORE);
         Ok(Box::new(transcription))
     }
 }

@@ -21,6 +21,7 @@ struct Fake {
     /// Transcription waits for a message here, if there is a receiver.
     gate: Arc<Mutex<Option<Receiver<()>>>>,
     broken: Arc<AtomicBool>,
+    phrases: Arc<Mutex<Vec<String>>>,
 }
 
 impl Engine for Fake {
@@ -36,7 +37,12 @@ impl Engine for Fake {
         Ok(())
     }
 
-    fn recognizer<'m>(&self, _: &'m ()) -> Result<Box<dyn Recognizer + 'm>, String> {
+    fn recognizer<'m>(
+        &self,
+        _: &'m (),
+        phrases: &[String],
+    ) -> Result<Box<dyn Recognizer + 'm>, String> {
+        *self.phrases.lock().unwrap() = phrases.to_vec();
         Ok(Box::new(Once(true)))
     }
 }
@@ -119,7 +125,7 @@ fn records_a_meeting_and_transcribes_it_after_stopping() {
     let dir = tempfile::tempdir().unwrap();
     let app = open(dir.path(), Fake::default(), microphone(false));
 
-    let id = app.start("주간 회의").unwrap();
+    let id = app.start("주간 회의", "").unwrap();
     wait_until("no level", || {
         app.snapshot()
             .unwrap()
@@ -143,10 +149,10 @@ fn records_a_new_meeting_while_the_last_one_is_transcribed() {
     let (release, gate): (Sender<()>, _) = channel();
     *engine.gate.lock().unwrap() = Some(gate);
     let app = open(dir.path(), engine, microphone(false));
-    let first = app.start("first").unwrap();
+    let first = app.start("first", "").unwrap();
     app.stop().unwrap();
 
-    let second = app.start("second").unwrap();
+    let second = app.start("second", "").unwrap();
 
     assert_eq!(meetings(&app)[1].state, MeetingState::Transcribing);
     assert_eq!(meetings(&app)[0].state, MeetingState::Recording);
@@ -161,9 +167,9 @@ fn records_a_new_meeting_while_the_last_one_is_transcribed() {
 fn records_only_one_meeting_at_a_time() {
     let dir = tempfile::tempdir().unwrap();
     let app = open(dir.path(), Fake::default(), microphone(false));
-    app.start("first").unwrap();
+    app.start("first", "").unwrap();
 
-    assert!(app.start("second").is_err());
+    assert!(app.start("second", "").is_err());
     assert_eq!(meetings(&app).len(), 1);
 }
 
@@ -173,7 +179,7 @@ fn shows_a_failed_transcription_and_retries_it() {
     let engine = Fake::default();
     engine.broken.store(true, Ordering::SeqCst);
     let app = open(dir.path(), engine.clone(), microphone(false));
-    let id = app.start("meeting").unwrap();
+    let id = app.start("meeting", "").unwrap();
     app.stop().unwrap();
     wait_for(&app, id, MeetingState::Failed);
     assert_eq!(meetings(&app)[0].error.as_deref(), Some("model is broken"));
@@ -210,7 +216,7 @@ fn leaves_no_meeting_behind_when_recording_cannot_start() {
     let dir = tempfile::tempdir().unwrap();
     let app = open(dir.path(), Fake::default(), no_microphone());
 
-    let error = app.start("meeting").unwrap_err();
+    let error = app.start("meeting", "").unwrap_err();
 
     assert!(error.contains("no microphone"), "{error}");
     assert!(meetings(&app).is_empty());
@@ -220,7 +226,7 @@ fn leaves_no_meeting_behind_when_recording_cannot_start() {
 fn ends_the_recording_and_says_why_when_audio_cannot_be_stored() {
     let dir = tempfile::tempdir().unwrap();
     let app = open(dir.path(), Fake::default(), microphone(true));
-    let id = app.start("meeting").unwrap();
+    let id = app.start("meeting", "").unwrap();
 
     wait_for(&app, id, MeetingState::Done);
 
@@ -252,7 +258,7 @@ fn keys(value: &serde_json::Value) -> Vec<&str> {
 fn sends_the_window_the_fields_it_reads() {
     let dir = tempfile::tempdir().unwrap();
     let app = open(dir.path(), Fake::default(), microphone(false));
-    let id = app.start("meeting").unwrap();
+    let id = app.start("meeting", "").unwrap();
     let recording = serde_json::to_value(app.snapshot().unwrap()).unwrap();
     app.stop().unwrap();
     wait_for(&app, id, MeetingState::Done);
@@ -308,7 +314,7 @@ fn allow(db: &rusqlite::Connection) {
 fn does_not_leave_a_stopped_meeting_recording_after_a_database_error() {
     let dir = tempfile::tempdir().unwrap();
     let app = open(dir.path(), Fake::default(), microphone(false));
-    let id = app.start("meeting").unwrap();
+    let id = app.start("meeting", "").unwrap();
     let db = refuse(dir.path(), "transcribing");
 
     assert!(app.stop().is_err());
@@ -321,7 +327,7 @@ fn does_not_leave_a_stopped_meeting_recording_after_a_database_error() {
 fn tries_again_when_the_result_of_a_transcription_cannot_be_stored() {
     let dir = tempfile::tempdir().unwrap();
     let app = open(dir.path(), Fake::default(), microphone(false));
-    let id = app.start("meeting").unwrap();
+    let id = app.start("meeting", "").unwrap();
     let db = refuse(dir.path(), "done");
     app.stop().unwrap();
     wait_until("no transcript", || !app.transcript(id).unwrap().is_empty());
@@ -336,7 +342,7 @@ fn tries_again_when_the_result_of_a_transcription_cannot_be_stored() {
 fn exports_the_transcript_of_a_meeting() {
     let dir = tempfile::tempdir().unwrap();
     let app = open(dir.path(), Fake::default(), microphone(false));
-    let id = app.start("주간 회의").unwrap();
+    let id = app.start("주간 회의", "").unwrap();
     app.stop().unwrap();
     wait_for(&app, id, MeetingState::Done);
 
@@ -345,4 +351,28 @@ fn exports_the_transcript_of_a_meeting() {
     assert_eq!(export.file_name, "주간 회의.txt");
     assert_eq!(export.contents, "주간 회의\n날짜\n\n[00:00] 안녕하세요\n");
     assert!(app.export(id + 1, Format::Text, "날짜").is_err());
+}
+
+#[test]
+fn transcribes_with_the_names_given_for_the_meeting() {
+    let dir = tempfile::tempdir().unwrap();
+    let engine = Fake::default();
+    let app = open(dir.path(), engine.clone(), microphone(false));
+
+    let id = app
+        .start("meeting", " 몰도바 \n\n동방정교, 몰도바\n")
+        .unwrap();
+    app.stop().unwrap();
+    wait_for(&app, id, MeetingState::Done);
+
+    assert_eq!(*engine.phrases.lock().unwrap(), ["몰도바", "동방정교"]);
+}
+
+#[test]
+fn keeps_only_the_names_the_recognizer_reads() {
+    let names: Vec<String> = (0..70).map(|n| format!("이름{n}")).collect();
+
+    let kept = tiny_transcriber_lib::app::phrases(&names.join("\n"));
+
+    assert_eq!(kept, names[..64]);
 }

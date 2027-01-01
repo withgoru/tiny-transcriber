@@ -65,7 +65,7 @@ test('offers to start a recording, then to stop it', async () => {
 	await fireEvent.click(button('녹음 시작')!);
 	await tick();
 
-	expect(api.startRecording).toHaveBeenCalledWith('설계 검토');
+	expect(api.startRecording).toHaveBeenCalledWith('설계 검토', '');
 	expect(button('녹음 시작')).toBeNull();
 	expect(screen.getByText('녹음 중 01:05')).toBeDefined();
 	expect((screen.getByLabelText('마이크 입력') as HTMLMeterElement).value).toBe(0.5);
@@ -84,7 +84,7 @@ test('names a meeting after the time when no title is given', async () => {
 
 	await fireEvent.click(button('녹음 시작')!);
 
-	expect(api.startRecording).toHaveBeenCalledWith('회의 2027-01-02 09:05');
+	expect(api.startRecording).toHaveBeenCalledWith('회의 2027-01-02 09:05', '');
 });
 
 test('warns when nothing has been heard for a while', async () => {
@@ -301,4 +301,39 @@ test('can still stop the recording while the save dialog is open', async () => {
 
 	expect((button('녹음 정지') as HTMLButtonElement).disabled).toBe(false);
 	expect((button('TXT로 저장') as HTMLButtonElement).disabled).toBe(true);
+});
+
+const names = () => screen.getByLabelText('고유명사') as HTMLTextAreaElement;
+
+test('sends the names typed for a meeting, one per line', async () => {
+	const { api } = fake();
+	render(Meetings, { api });
+	await tick();
+
+	await fireEvent.input(names(), { target: { value: '몰도바\n동방정교' } });
+	await fireEvent.click(button('녹음 시작')!);
+
+	expect(api.startRecording).toHaveBeenCalledWith(expect.any(String), '몰도바\n동방정교');
+});
+
+test('says how many names will be used', async () => {
+	const { api } = fake();
+	render(Meetings, { api });
+	await tick();
+
+	await fireEvent.input(names(), { target: { value: ' 가나 \n\n다라, 가나' } });
+
+	expect(screen.getByText('2개 / 64개')).toBeDefined();
+	expect(screen.queryByRole('alert')).toBeNull();
+});
+
+test('warns when there are more names than are read', async () => {
+	const { api } = fake();
+	render(Meetings, { api });
+	await tick();
+	const many = Array.from({ length: 65 }, (_, n) => `이름${n}`).join('\n');
+
+	await fireEvent.input(names(), { target: { value: many } });
+
+	expect(screen.getByRole('alert').textContent).toContain('앞의 64개만');
 });

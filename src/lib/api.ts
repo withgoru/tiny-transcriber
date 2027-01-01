@@ -39,7 +39,8 @@ export type ExportFormat = 'markdown' | 'text';
 
 export interface Api {
 	snapshot(): Promise<Snapshot>;
-	startRecording(title: string): Promise<number>;
+	/** `names` are separated by line breaks or commas. */
+	startRecording(title: string, names: string): Promise<number>;
 	stopRecording(): Promise<void>;
 	transcript(id: number): Promise<Segment[]>;
 	retryTranscription(id: number): Promise<void>;
@@ -49,7 +50,7 @@ export interface Api {
 
 export const tauriApi: Api = {
 	snapshot: () => invoke('snapshot'),
-	startRecording: (title) => invoke('start_recording', { title }),
+	startRecording: (title, names) => invoke('start_recording', { title, names }),
 	stopRecording: () => invoke('stop_recording'),
 	transcript: (id) => invoke('transcript', { id }),
 	retryTranscription: (id) => invoke('retry_transcription', { id }),

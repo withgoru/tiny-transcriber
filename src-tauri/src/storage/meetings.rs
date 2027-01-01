@@ -8,7 +8,7 @@ use super::StorageError;
 use crate::capture::Report;
 
 /// Each entry upgrades the database by one `user_version`. Never edit a released entry.
-const MIGRATIONS: [&str; 3] = [
+const MIGRATIONS: [&str; 4] = [
     "CREATE TABLE IF NOT EXISTS meetings (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         title TEXT NOT NULL,
@@ -32,6 +32,7 @@ const MIGRATIONS: [&str; 3] = [
         len_s REAL NOT NULL
     );
     ALTER TABLE meetings ADD COLUMN overflows INTEGER NOT NULL DEFAULT 0;",
+    "ALTER TABLE meetings ADD COLUMN phrases TEXT NOT NULL DEFAULT '';",
 ];
 
 fn migrate(db: &mut Connection) -> Result<(), StorageError> {
@@ -238,6 +239,24 @@ impl MeetingStore {
             params![report.overflows as i64, id],
         )?;
         Ok(())
+    }
+
+    /// Names and terms to listen for. None of them may contain a line break.
+    pub fn set_phrases(&self, id: i64, phrases: &[String]) -> Result<(), StorageError> {
+        self.db.execute(
+            "UPDATE meetings SET phrases = ?1 WHERE id = ?2",
+            params![phrases.join("\n"), id],
+        )?;
+        Ok(())
+    }
+
+    pub fn phrases(&self, id: i64) -> Result<Vec<String>, StorageError> {
+        let joined: String =
+            self.db
+                .query_row("SELECT phrases FROM meetings WHERE id = ?1", [id], |row| {
+                    row.get(0)
+                })?;
+        Ok(joined.lines().map(str::to_owned).collect())
     }
 
     pub fn lost_seconds(&self, id: i64) -> Result<f64, StorageError> {
