@@ -13,10 +13,22 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
+cpal = "0.18"
+rtrb = "0.4"
 tauri = { version = "2", features = [] }
 rusqlite = { version = "0.44", features = ["bundled"] }
 thiserror = "2"
 tinyasr = { path = "../vendor/tinyasr" }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+libc = "0.2"
+objc2 = "0.6"
+objc2-foundation = { version = "0.3", default-features = false, features = [
+    "std",
+    "NSObject",
+    "NSProcessInfo",
+    "NSString",
+] }
 
 [dev-dependencies]
 serde_json = "1"

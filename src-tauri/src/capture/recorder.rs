@@ -1,0 +1,179 @@
+use std::any::Any;
+
+use super::ring::{self, BlockSource};
+use super::{CaptureError, Clock, KeepAwake, Microphone, Opened};
+use crate::storage::{StorageError, TrackWriter};
+use crate::timeline::{Aligner, Gap};
+
+const SYNC_SECONDS: f64 = 5.0;
+/// A difference between the clocks beyond this means the computer slept.
+const SLEEP_SECONDS: f64 = 1.0;
+
+/// Whether audio is coming in, and if not, why.
+pub struct Status {
+    pub recording: bool,
+    pub problem: Option<String>,
+}
+
+/// What is known to be missing from a finished recording.
+pub struct Report {
+    pub gaps: Vec<Gap>,
+    /// Blocks lost because they arrived faster than they were stored.
+    pub overflows: u64,
+}
+
+struct Live {
+    device: String,
+    source: BlockSource,
+    stream: Box<dyn Any>,
+}
+
+/// Records one track from whatever the default microphone is. Call [`Self::poll`] several
+/// times a second, on the thread that made the recorder.
+pub struct Recorder<M, C> {
+    writer: TrackWriter,
+    microphone: M,
+    clock: C,
+    _hold: Box<dyn Any>,
+    aligner: Aligner,
+    live: Option<Live>,
+    /// Time slept since the start, which the block timestamps leave out.
+    slept: f64,
+    /// `total - awake` when last looked at.
+    clock_difference: f64,
+    synced_at: f64,
+    overflows: u64,
+}
+
+impl<M: Microphone, C: Clock> Recorder<M, C> {
+    pub fn start(
+        writer: TrackWriter,
+        mut microphone: M,
+        clock: C,
+        awake: impl KeepAwake,
+    ) -> Result<Self, CaptureError> {
+        let started = clock.awake();
+        let (live, opened) = open(&mut microphone)?;
+        Ok(Self {
+            writer,
+            microphone,
+            _hold: awake.hold(),
+            aligner: Aligner::new(started, opened.0, opened.1),
+            live: Some(live),
+            slept: 0.0,
+            clock_difference: clock.total() - clock.awake(),
+            synced_at: started,
+            clock,
+            overflows: 0,
+        })
+    }
+
+    /// Stores what has arrived and replaces a stream that no longer fits: after the
+    /// computer slept, the default input changed, or the stream failed.
+    ///
+    /// An error means that audio cannot be stored.
+    pub fn poll(&mut self) -> Result<Status, CaptureError> {
+        let difference = self.clock.total() - self.clock.awake();
+        let jump = difference - self.clock_difference;
+        self.clock_difference = difference;
+        if jump > SLEEP_SECONDS {
+            self.close()?;
+            self.slept += jump;
+        }
+        self.drain()?;
+
+        let default = self.microphone.default_device();
+        if let Some(live) = &self.live
+            && (live.source.failed() || default.as_ref().is_some_and(|d| *d != live.device))
+        {
+            self.close()?;
+        }
+        let mut problem = None;
+        if self.live.is_none() {
+            match open(&mut self.microphone) {
+                Ok((live, (rate, channels))) => {
+                    let writer = &mut self.writer;
+                    self.aligner
+                        .set_format(rate, channels, &mut |s: &[i16]| writer.append(s))?;
+                    self.live = Some(live);
+                }
+                Err(error) => problem = Some(error.to_string()),
+            }
+        }
+
+        if self.clock.awake() - self.synced_at >= SYNC_SECONDS {
+            self.writer.sync()?;
+            self.synced_at = self.clock.awake();
+        }
+        Ok(Status {
+            recording: self.live.is_some(),
+            problem,
+        })
+    }
+
+    pub fn stop(mut self) -> Result<Report, CaptureError> {
+        self.close()?;
+        let writer = &mut self.writer;
+        self.aligner.finish(&mut |s: &[i16]| writer.append(s))?;
+        self.writer.sync()?;
+        Ok(Report {
+            gaps: self.aligner.gaps().to_vec(),
+            overflows: self.overflows,
+        })
+    }
+
+    fn drain(&mut self) -> Result<(), StorageError> {
+        match &mut self.live {
+            Some(live) => store(
+                &mut live.source,
+                &mut self.aligner,
+                &mut self.writer,
+                self.slept,
+            ),
+            None => Ok(()),
+        }
+    }
+
+    /// Stops the stream, then stores what it had delivered.
+    fn close(&mut self) -> Result<(), StorageError> {
+        let Some(Live {
+            mut source, stream, ..
+        }) = self.live.take()
+        else {
+            return Ok(());
+        };
+        drop(stream);
+        self.overflows += source.overflows();
+        store(&mut source, &mut self.aligner, &mut self.writer, self.slept)
+    }
+}
+
+fn store(
+    source: &mut BlockSource,
+    aligner: &mut Aligner,
+    writer: &mut TrackWriter,
+    slept: f64,
+) -> Result<(), StorageError> {
+    let mut block = Vec::new();
+    while let Some(time) = source.pop(&mut block) {
+        aligner.push(time + slept, &block, &mut |s: &[i16]| writer.append(s))?;
+    }
+    Ok(())
+}
+
+/// The new stream and its rate and channels.
+fn open(microphone: &mut impl Microphone) -> Result<(Live, (u32, usize)), CaptureError> {
+    let (sink, source) = ring::channel();
+    let Opened {
+        device,
+        rate,
+        channels,
+        stream,
+    } = microphone.open(sink)?;
+    let live = Live {
+        device,
+        source,
+        stream,
+    };
+    Ok((live, (rate, channels)))
+}

@@ -102,6 +102,25 @@ impl Aligner {
         self.emit(complete, write)
     }
 
+    /// For a stream with another format. The timeline goes on from where it is.
+    pub fn set_format<E>(
+        &mut self,
+        rate: u32,
+        channels: usize,
+        write: &mut impl FnMut(&[i16]) -> Result<(), E>,
+    ) -> Result<(), E> {
+        self.finish(write)?;
+        let rate = f64::from(rate.max(1));
+        self.rate = rate;
+        self.channels = channels.max(1);
+        self.kernel = Kernel::new(OUT_RATE / rate);
+        self.step = rate / OUT_RATE;
+        self.buffer.clear();
+        self.dropped = 0;
+        self.position = 0.0;
+        Ok(())
+    }
+
     /// Writes what is still held back. Call it when the track ends.
     pub fn finish<E>(&mut self, write: &mut impl FnMut(&[i16]) -> Result<(), E>) -> Result<(), E> {
         self.emit(self.received() as f64, write)
