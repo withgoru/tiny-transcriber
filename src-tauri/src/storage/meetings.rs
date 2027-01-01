@@ -2,11 +2,13 @@ use std::path::Path;
 
 use rusqlite::types::{FromSql, FromSqlError, FromSqlResult, ValueRef};
 use rusqlite::{Connection, Row, params};
+use serde::Serialize;
 
 use super::StorageError;
+use crate::capture::Report;
 
 /// Each entry upgrades the database by one `user_version`. Never edit a released entry.
-const MIGRATIONS: [&str; 2] = [
+const MIGRATIONS: [&str; 3] = [
     "CREATE TABLE IF NOT EXISTS meetings (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         title TEXT NOT NULL,
@@ -23,6 +25,13 @@ const MIGRATIONS: [&str; 2] = [
         text TEXT NOT NULL,
         PRIMARY KEY (meeting_id, track, start_s)
     );",
+    "CREATE TABLE gaps (
+        meeting_id INTEGER NOT NULL REFERENCES meetings (id) ON DELETE CASCADE,
+        track TEXT NOT NULL,
+        start_s REAL NOT NULL,
+        len_s REAL NOT NULL
+    );
+    ALTER TABLE meetings ADD COLUMN overflows INTEGER NOT NULL DEFAULT 0;",
 ];
 
 fn migrate(db: &mut Connection) -> Result<(), StorageError> {
@@ -64,7 +73,8 @@ impl FromSql for Mode {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "lowercase")]
 pub enum MeetingState {
     Recording,
     Transcribing,
@@ -102,6 +112,8 @@ pub struct Meeting {
     pub mode: Mode,
     pub state: MeetingState,
     pub error: Option<String>,
+    /// Seconds since 1970.
+    pub created_at: i64,
 }
 
 impl Meeting {
@@ -112,11 +124,13 @@ impl Meeting {
             mode: row.get("mode")?,
             state: row.get("state")?,
             error: row.get("error")?,
+            created_at: row.get("created_at")?,
         })
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "lowercase")]
 pub enum Track {
     Mic,
     System,
@@ -147,7 +161,7 @@ impl FromSql for Track {
     }
 }
 
-#[derive(Debug)]
+#[derive(Debug, Serialize)]
 pub struct Segment {
     pub track: Track,
     pub start: f64,
@@ -183,6 +197,54 @@ impl MeetingStore {
             Meeting::from_row,
         )?;
         Ok(meeting)
+    }
+
+    /// All meetings, newest first.
+    pub fn meetings(&self) -> Result<Vec<Meeting>, StorageError> {
+        let mut query = self.db.prepare("SELECT * FROM meetings ORDER BY id DESC")?;
+        let meetings = query
+            .query_map([], Meeting::from_row)?
+            .collect::<Result<_, _>>()?;
+        Ok(meetings)
+    }
+
+    /// Takes back a meeting whose recording never started.
+    pub fn delete_unrecorded(&self, id: i64) -> Result<(), StorageError> {
+        self.db.execute(
+            "DELETE FROM meetings WHERE id = ?1 AND state = 'recording'",
+            [id],
+        )?;
+        Ok(())
+    }
+
+    /// Stores what is known to be missing from a recording.
+    pub fn save_report(&self, id: i64, track: Track, report: &Report) -> Result<(), StorageError> {
+        for gap in &report.gaps {
+            // Gaps count samples at 16 kHz.
+            self.db.execute(
+                "INSERT INTO gaps (meeting_id, track, start_s, len_s) VALUES (?1, ?2, ?3, ?4)",
+                params![
+                    id,
+                    track.as_str(),
+                    gap.start as f64 / 16_000.0,
+                    gap.len as f64 / 16_000.0
+                ],
+            )?;
+        }
+        self.db.execute(
+            "UPDATE meetings SET overflows = overflows + ?1 WHERE id = ?2",
+            params![report.overflows as i64, id],
+        )?;
+        Ok(())
+    }
+
+    pub fn lost_seconds(&self, id: i64) -> Result<f64, StorageError> {
+        let seconds = self.db.query_row(
+            "SELECT total(len_s) FROM gaps WHERE meeting_id = ?1",
+            [id],
+            |row| row.get(0),
+        )?;
+        Ok(seconds)
     }
 
     /// Meetings whose recording or transcription was not completed, oldest first.
