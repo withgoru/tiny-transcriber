@@ -10,6 +10,7 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use serde::Serialize;
 
+use crate::export::{self, Format};
 use crate::storage::{MeetingState, MeetingStore, Mode, Segment, StorageError, Track};
 use crate::transcription::Engine;
 
@@ -49,6 +50,12 @@ pub struct Snapshot {
     pub recording_error: Option<String>,
     /// Newest first.
     pub meetings: Vec<MeetingView>,
+}
+
+#[derive(Debug)]
+pub struct Export {
+    pub file_name: String,
+    pub contents: String,
 }
 
 struct State {
@@ -200,6 +207,24 @@ impl App {
 
     pub fn transcript(&self, id: i64) -> Result<Vec<Segment>, String> {
         self.state().store.segments(id).map_err(text)
+    }
+
+    /// The transcript as a file to save. `date` says when the meeting was, as the
+    /// window shows it.
+    pub fn export(&self, id: i64, format: Format, date: &str) -> Result<Export, String> {
+        let state = self.state();
+        let meeting = state
+            .store
+            .meetings()
+            .map_err(text)?
+            .into_iter()
+            .find(|meeting| meeting.id == id)
+            .ok_or_else(|| "the meeting is gone".to_owned())?;
+        let segments = state.store.segments(id).map_err(text)?;
+        Ok(Export {
+            file_name: export::file_name(&meeting.title, format),
+            contents: export::render(&meeting.title, date, meeting.mode, &segments, format),
+        })
     }
 
     /// Transcribes a failed meeting again.

@@ -35,12 +35,16 @@ export interface Segment {
 	text: string;
 }
 
+export type ExportFormat = 'markdown' | 'text';
+
 export interface Api {
 	snapshot(): Promise<Snapshot>;
 	startRecording(title: string): Promise<number>;
 	stopRecording(): Promise<void>;
 	transcript(id: number): Promise<Segment[]>;
 	retryTranscription(id: number): Promise<void>;
+	/** `false` if the user chose nowhere to save. */
+	exportTranscript(id: number, format: ExportFormat, date: string): Promise<boolean>;
 }
 
 export const tauriApi: Api = {
@@ -48,5 +52,6 @@ export const tauriApi: Api = {
 	startRecording: (title) => invoke('start_recording', { title }),
 	stopRecording: () => invoke('stop_recording'),
 	transcript: (id) => invoke('transcript', { id }),
-	retryTranscription: (id) => invoke('retry_transcription', { id })
+	retryTranscription: (id) => invoke('retry_transcription', { id }),
+	exportTranscript: (id, format, date) => invoke('export_transcript', { id, format, date })
 };

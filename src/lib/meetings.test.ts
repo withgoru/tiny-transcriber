@@ -37,7 +37,8 @@ function fake(initial: Partial<Snapshot> = {}) {
 		transcript: vi.fn(async () => [
 			{ track: 'mic' as const, start_s: 61.5, end_s: 63, text: '안녕하세요' }
 		]),
-		retryTranscription: vi.fn(async () => {})
+		retryTranscription: vi.fn(async () => {}),
+		exportTranscript: vi.fn(async () => true)
 	} satisfies Api;
 	return { api, state };
 }
@@ -231,4 +232,73 @@ test('does not show an earlier transcript under the meeting chosen after it', as
 	await vi.advanceTimersByTimeAsync(0);
 
 	expect(screen.queryByText('첫째의 말')).toBeNull();
+});
+
+async function openMeeting() {
+	await tick();
+	await fireEvent.click(button('주간 회의')!);
+	await tick();
+}
+
+test.each([
+	['Markdown으로 저장', 'markdown'],
+	['TXT로 저장', 'text']
+])('saves the transcript with "%s"', async (name, format) => {
+	const created = new Date(2027, 0, 2, 9, 5).getTime() / 1000;
+	const { api } = fake({ meetings: [meeting({ created_at: created })] });
+	render(Meetings, { api });
+	await openMeeting();
+
+	await fireEvent.click(button(name)!);
+	await tick();
+
+	expect(api.exportTranscript).toHaveBeenCalledWith(1, format, '2027-01-02 09:05');
+	expect(screen.getByRole('status').textContent).toBe('저장했습니다.');
+});
+
+test('says nothing when no place to save was chosen', async () => {
+	const { api } = fake({ meetings: [meeting({})] });
+	api.exportTranscript.mockResolvedValue(false);
+	render(Meetings, { api });
+	await openMeeting();
+
+	await fireEvent.click(button('TXT로 저장')!);
+	await tick();
+
+	expect(screen.queryByRole('status')).toBeNull();
+	expect(screen.queryByRole('alert')).toBeNull();
+});
+
+test('says why the transcript could not be saved', async () => {
+	const { api } = fake({ meetings: [meeting({})] });
+	api.exportTranscript.mockRejectedValue('the disk is full');
+	render(Meetings, { api });
+	await openMeeting();
+
+	await fireEvent.click(button('TXT로 저장')!);
+	await tick();
+
+	expect(screen.getByRole('alert').textContent).toContain('저장하지 못했습니다');
+	expect(screen.getByRole('alert').textContent).toContain('디스크 공간이 부족합니다');
+});
+
+test('offers no file while the transcript is still being made', async () => {
+	const { api } = fake({ meetings: [meeting({ state: 'transcribing' })] });
+	render(Meetings, { api });
+	await openMeeting();
+
+	expect(screen.getByText('안녕하세요')).toBeDefined();
+	expect(button('TXT로 저장')).toBeNull();
+});
+
+test('can still stop the recording while the save dialog is open', async () => {
+	const { api } = fake({ recording: recording(), meetings: [meeting({})] });
+	api.exportTranscript.mockImplementation(() => new Promise(() => {}));
+	render(Meetings, { api });
+	await openMeeting();
+
+	await fireEvent.click(button('TXT로 저장')!);
+
+	expect((button('녹음 정지') as HTMLButtonElement).disabled).toBe(false);
+	expect((button('TXT로 저장') as HTMLButtonElement).disabled).toBe(true);
 });
