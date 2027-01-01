@@ -27,8 +27,8 @@ pub fn snapshot(app: State<'_, App>) -> Result<Snapshot, String> {
 }
 
 #[tauri::command(async)]
-pub fn start_recording(app: State<'_, App>, title: String) -> Result<i64, String> {
-    app.start(&title)
+pub fn start_recording(app: State<'_, App>, title: String, names: String) -> Result<i64, String> {
+    app.start(&title, &names)
 }
 
 #[tauri::command(async)]

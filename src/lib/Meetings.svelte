@@ -9,9 +9,20 @@
 	/** Seconds without sound before warning. */
 	const SILENCE_WARNING = 10;
 	const REFRESH_MS = 200;
+	/** The recognizer reads no more than this many names (see `app::phrases`). */
+	const MAX_NAMES = 64;
 
 	let snapshot = $state<Snapshot>();
 	let title = $state('');
+	let names = $state('');
+	const nameCount = $derived(
+		new Set(
+			names
+				.split(/[\n,]/)
+				.map((name) => name.trim())
+				.filter(Boolean)
+		).size
+	);
 	let busy = $state(false);
 	/** Apart from `busy`: an open save dialog must not block stopping a recording. */
 	let saving = $state(false);
@@ -112,8 +123,9 @@
 	function start() {
 		const name = title.trim() || `회의 ${date(new Date())}`;
 		void act('녹음을 시작하지 못했습니다.', async () => {
-			await api.startRecording(name);
+			await api.startRecording(name, names);
 			title = '';
+			names = '';
 		});
 	}
 
@@ -176,14 +188,29 @@
 		</section>
 	{:else}
 		<form
-			class="flex gap-2"
+			class="flex flex-col items-start gap-2"
 			onsubmit={(event) => {
 				event.preventDefault();
 				start();
 			}}
 		>
-			<Input aria-label="회의 제목" placeholder="회의 제목" bind:value={title} />
-			<Button type="submit" disabled={busy}>녹음 시작</Button>
+			<div class="flex w-full gap-2">
+				<Input aria-label="회의 제목" placeholder="회의 제목" bind:value={title} />
+				<Button type="submit" disabled={busy}>녹음 시작</Button>
+			</div>
+			<textarea
+				class="w-full rounded-lg border border-input bg-transparent px-2.5 py-1 text-sm"
+				rows="2"
+				aria-label="고유명사"
+				placeholder="고유명사 (사람·제품 이름, 줄이나 쉼표로 구분)"
+				bind:value={names}></textarea>
+			{#if nameCount > MAX_NAMES}
+				<p role="alert" class="text-sm text-destructive">
+					앞의 {MAX_NAMES}개만 반영됩니다. ({nameCount}개 입력)
+				</p>
+			{:else if nameCount > 0}
+				<p class="text-sm text-muted-foreground">{nameCount}개 / {MAX_NAMES}개</p>
+			{/if}
 		</form>
 	{/if}
 

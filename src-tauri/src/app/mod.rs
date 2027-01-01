@@ -71,6 +71,21 @@ pub struct App {
     transcriber: Transcriber,
 }
 
+/// The recognizer reads no more than this many phrases.
+const MAX_PHRASES: usize = 64;
+
+/// The names and terms typed in, separated by line breaks or commas: without blanks or repeats, and only as
+/// many as the recognizer reads.
+pub fn phrases(text: &str) -> Vec<String> {
+    let mut phrases: Vec<String> = Vec::new();
+    for line in text.split(['\n', ',']).map(str::trim) {
+        if phrases.len() < MAX_PHRASES && !line.is_empty() && !phrases.iter().any(|p| p == line) {
+            phrases.push(line.to_owned());
+        }
+    }
+    phrases
+}
+
 fn text(error: StorageError) -> String {
     error.to_string()
 }
@@ -107,7 +122,7 @@ impl App {
     }
 
     /// Starts recording a meeting in a room and returns its id.
-    pub fn start(&self, title: &str) -> Result<i64, String> {
+    pub fn start(&self, title: &str, names: &str) -> Result<i64, String> {
         let mut state = self.state();
         self.reap(&mut state)?;
         if state.recording.is_some() {
@@ -115,6 +130,8 @@ impl App {
         }
         state.recording_error = None;
         let id = state.store.create(title, Mode::InPerson).map_err(text)?;
+        // Losing the names is no reason not to record.
+        let _ = state.store.set_phrases(id, &phrases(names));
         let meeting = self.meetings_dir.join(id.to_string());
         let track = meeting.join(Track::Mic.dir_name());
         match Active::start(id, track.clone(), self.source.clone()) {

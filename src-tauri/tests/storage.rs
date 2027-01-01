@@ -218,3 +218,20 @@ fn ignores_a_file_that_is_not_named_like_a_chunk() {
 
     assert_eq!(read_all(dir.path()), [1]);
 }
+
+#[test]
+fn keeps_the_phrases_of_a_meeting() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("meetings.db");
+    let store = MeetingStore::open(&path).unwrap();
+    let id = store.create("meeting", Mode::InPerson).unwrap();
+    assert!(store.phrases(id).unwrap().is_empty());
+
+    store
+        .set_phrases(id, &["몰도바".to_owned(), "a b".to_owned()])
+        .unwrap();
+    drop(store);
+
+    let store = MeetingStore::open(&path).unwrap();
+    assert_eq!(store.phrases(id).unwrap(), ["몰도바", "a b"]);
+}

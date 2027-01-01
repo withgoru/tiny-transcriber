@@ -1,4 +1,5 @@
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
 
 use tiny_transcriber_lib::storage::{
     MeetingStore, Mode, Segment, StorageError, Track, TrackWriter,
@@ -41,7 +42,7 @@ impl Engine for Fake {
         Ok(())
     }
 
-    fn recognizer<'m>(&self, _: &'m ()) -> Result<Box<dyn Recognizer + 'm>, String> {
+    fn recognizer<'m>(&self, _: &'m (), _: &[String]) -> Result<Box<dyn Recognizer + 'm>, String> {
         Ok(Box::new(PerSecond::default()))
     }
 }
@@ -55,7 +56,7 @@ impl Engine for Panics {
         panic!("broken engine");
     }
 
-    fn recognizer<'m>(&self, _: &'m ()) -> Result<Box<dyn Recognizer + 'm>, String> {
+    fn recognizer<'m>(&self, _: &'m (), _: &[String]) -> Result<Box<dyn Recognizer + 'm>, String> {
         unreachable!()
     }
 }
@@ -263,4 +264,44 @@ fn upgrades_a_database_without_segments() {
 
     assert_eq!(store.meeting(1).unwrap().title, "old");
     assert!(store.segments(1).unwrap().is_empty());
+}
+
+/// Remembers the phrases each recognizer was made with.
+#[derive(Clone, Default)]
+struct Remembers(Arc<Mutex<Vec<Vec<String>>>>);
+
+impl Engine for Remembers {
+    type Model = ();
+
+    fn load(&self) -> Result<(), String> {
+        Ok(())
+    }
+
+    fn recognizer<'m>(
+        &self,
+        _: &'m (),
+        phrases: &[String],
+    ) -> Result<Box<dyn Recognizer + 'm>, String> {
+        self.0.lock().unwrap().push(phrases.to_vec());
+        Ok(Box::new(PerSecond::default()))
+    }
+}
+
+#[test]
+fn gives_the_phrases_of_the_meeting_to_the_recognizer() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = MeetingStore::open(&dir.path().join("meetings.db")).unwrap();
+    let id = store.create("meeting", Mode::InPerson).unwrap();
+    let phrases = vec!["몰도바".to_owned(), "동방정교".to_owned()];
+    store.set_phrases(id, &phrases).unwrap();
+    let track = dir.path().join(Track::Mic.dir_name());
+    TrackWriter::create(&track)
+        .unwrap()
+        .append(&[1; RATE])
+        .unwrap();
+    let engine = Remembers::default();
+
+    transcribe_meeting(&store, id, dir.path(), engine.clone(), |_| {}).unwrap();
+
+    assert_eq!(*engine.0.lock().unwrap(), [phrases]);
 }
