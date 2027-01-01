@@ -245,7 +245,10 @@ fn counts_the_blocks_lost_when_the_buffer_is_full() {
     let report = recorder.stop().unwrap();
 
     assert!(report.overflows > 0);
-    assert!(samples(dir.path()).len() < 200 * RATE);
+    // What was lost is silence at the end, and recorded as missing.
+    assert_eq!(samples(dir.path()).len(), 200 * RATE);
+    assert!(samples(dir.path())[199 * RATE..].iter().all(|&s| s == 0));
+    assert_eq!(report.gaps.len(), 1);
 }
 
 /// A disk with room for nothing.
@@ -327,4 +330,57 @@ impl ChunkFiles for Counting {
     fn create(&mut self, _: usize) -> io::Result<Box<dyn ChunkFile>> {
         Ok(Box::new(self.clone()))
     }
+}
+
+#[test]
+fn reopens_a_stream_that_went_quiet_without_an_error() {
+    let dir = tempfile::tempdir().unwrap();
+    let fake = Fake::new();
+    let mut recorder = fake.recorder(dir.path());
+    fake.deliver(LOUD);
+    recorder.poll().unwrap();
+
+    fake.pass(4.0);
+    assert!(recorder.poll().unwrap().recording);
+    assert_eq!(fake.0.borrow().opened, 1);
+
+    fake.pass(2.0);
+    let status = recorder.poll().unwrap();
+    assert_eq!(fake.0.borrow().opened, 2);
+    assert!(!status.recording);
+    assert!(status.problem.is_some());
+
+    fake.deliver(LOUD);
+    let status = recorder.poll().unwrap();
+    assert!(status.recording);
+    assert!(status.problem.is_none());
+    let report = recorder.stop().unwrap();
+
+    assert_eq!(seconds(dir.path()), [10_000, 0, 0, 0, 0, 0, 0, 10_000]);
+    assert_eq!(report.gaps.len(), 1);
+}
+
+#[test]
+fn records_the_audio_missing_at_the_end() {
+    let dir = tempfile::tempdir().unwrap();
+    let fake = Fake::new();
+    let mut recorder = fake.recorder(dir.path());
+    fake.deliver(LOUD);
+    fake.0.borrow_mut().sink.as_mut().unwrap().fail();
+    fake.0.borrow_mut().default = None;
+    recorder.poll().unwrap();
+
+    fake.pass(2.0);
+    // The computer also slept since the last poll.
+    fake.sleep(3.0);
+    let report = recorder.stop().unwrap();
+
+    assert_eq!(samples(dir.path()).len(), 6 * RATE);
+    assert_eq!(
+        report.gaps,
+        [Gap {
+            start: RATE as u64,
+            len: 5 * RATE as u64
+        }]
+    );
 }
